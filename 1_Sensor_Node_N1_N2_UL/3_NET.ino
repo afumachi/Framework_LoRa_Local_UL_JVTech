@@ -1,8 +1,8 @@
 // ====== FUNÇÃO RECEBE PACOTE DA CAMADA DE REDE
 void Net_radio_receive_DL() {
   if(PacoteDL[8] == ID_sensor) {  // Só passa para a camada superior se for o destino final do pacote
-    //Serial.println("Pacote DL é para este Nó Sensor");
-
+    Serial.println("Pacote Downlink recebido é para este Nó Sensor");
+    
     Transp_radio_receive_DL();
   }
 }

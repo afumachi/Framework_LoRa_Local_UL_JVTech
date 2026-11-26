@@ -1,8 +1,8 @@
 /*
   MoT LoRa Uplink | WissTek IoT
   Última versão: Branquinho / Anderson / Filipe
-  Hardware: PKLoRa ESP32 ou PKLoRa NodeMCU ou 
-  Nó Sensor - 
+  Hardware: PKLoRa ESP32 ou PKLoRa NodeMCU ou JVTech
+  Nó Sensor - LDR
 */
 
 //=======================================================================
@@ -24,7 +24,6 @@
 
 #include "Bibliotecas.h"  // Arquivo contendo declaração de bibliotecas e variáveis
 
-
 //=======================================================================
 // 3 - Configuração de Setup de Rádio LoRa
 //=======================================================================
@@ -32,14 +31,15 @@
 // ============= CAMADA FÍSICA
 // Parâmetros do LoRa
 #define FREQUENCY_IN_HZ            903E6    // LoRa Frequency
-#define txPower                    10       // TX power in dBm, defaults to 17
-#define spreadingFactorSetup       7       // ranges from 6-12,default 7
-#define signalBandwidthSetup       500E3    // signal bandwidth in Hz
-#define codingRateDenominatorSetup 5        // denominator of the coding rate
+#define txPower                    17       // TX power in dBm, defaults to 17
+#define spreadingFactor            7        // SF ranges from 6-12, default 7
+#define signalBandwidth            500E3    // BW signal bandwidth in Hz [125E3, 250E3, 500E3]
+#define codingRateDenominator      5        // CR denominator of the coding rate from 5 to 8
 
 // Habilita ou disabilita o uso CRC, por padrão o CRC não é usado.
 //#define loraCRC
 
+// ============== CAMADA FÍSICA
 // Váriáveis utilizadas no código
 int RSSI_dBm_DL; // Variável com a potência rádio recebida (RSSI) em dBm
 int RSSI_DL;     // Variável de mapeamento da RSSI em um valor de 0 a 255 para colocar no pacote
@@ -50,18 +50,11 @@ uint8_t SNR_DL;           // Variável inteira para enviar a SNR, que será conv
 // ============== CAMADA MAC
 
 #define TAMANHO_PACOTE_DL 20
-
-#if defined(GPS_INTEGRADO)
-  #define TAMANHO_PACOTE_UL 30
-#elif defined(SEM_GPS)
-  #define TAMANHO_PACOTE_UL 20
-#endif
+#define TAMANHO_PACOTE_UL 20
 
 byte PacoteDL[TAMANHO_PACOTE_DL];
 byte PacoteUL[TAMANHO_PACOTE_UL];
 
-bool lss_mode = 0;
-bool uplink_mode = 0;
 unsigned long tempo_radio = 200UL;                     // Tempo recebido em DL[6] (em ms ou unidade definida pelo protocolo)
 
 // Variável global para armazenar o tempo da última execução
@@ -75,12 +68,10 @@ int ID_sensor = 1; // Variável de iIdentificação do sensor que está no pacot
 int ID_gateway = 0;    // Variável com o ID_gateway que estará no pacote de DL byte 10
 
 // ============== CAMADA DE TRANSPORTE
-int contador_pkt_DL = 0; // Variável para o contador de pacotes de DL
-int contador_pkt_UL = 0; // Variável para o contador de pacotes de UL
-uint16_t contadorUL = 0;
-uint16_t contadorDL = 0;
-uint16_t medidasLSS = 0;
+uint16_t contador_pkt_DL = 0; // Variável para o contador de pacotes de DL
+uint16_t contador_pkt_UL = 0; // Variável para o contador de pacotes de UL
 
+// ============== CAMADA DE APLICAÇÃO
 int luminosidade; // Variável que vai receber o valor da luminosidade entre 0 e 4095 - ADC 12 bits
 uint8_t feedback_led_amarelo = 0;
 
@@ -121,29 +112,6 @@ void setup() {
 
   #endif
 
-
-  #if defined(GPS_INTEGRADO)
-    // GPS Serial: Baud 9600, Pins: RX=16, TX=17
-    SerialGPS.begin(9600, SERIAL_8N1, 16, 17);
-  #endif
-  #if defined(OLED_INTEGRADO)
-    // Initialize I2C with your specific pins (SDA = 21, SCL = 22)
-    Wire.begin(21, 22);
-    delay(100);
-
-    // Initialize OLED display
-    if(!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) { // 0x3C is common I2C address
-      Serial.println(F("SSD1306 allocation failed"));
-      for(;;); 
-    }
-    
-    display.clearDisplay();
-    display.setTextColor(SSD1306_WHITE);
-    delay(100);
-
-  #endif
-
-
     // --- Inicialização Módulo RF95 (LoRa) ---
   #if defined(PKLORA_ESP32) || defined(JVTECH_ESP32)
     // 1. Remapeia e inicializa o barramento SPI com os pinos do seu Kit
@@ -156,30 +124,15 @@ void setup() {
   if (!LoRa.begin(FREQUENCY_IN_HZ)) {
     Serial.println("Erro ao iniciar módulo RFM95");
   }
- 
+
+  LoRa.sleep();
+  LoRa.setSpreadingFactor(spreadingFactor);
+  LoRa.setSignalBandwidth(signalBandwidth);
+  LoRa.setCodingRate4(codingRateDenominator);
+  LoRa.setTxPower(txPower);
+  LoRa.idle(); // Retorna ao modo standby-recepção
+
   Serial.println("LoRa Inicializado com Sucesso!");
-
-  #if defined(OLED_INTEGRADO)
-    // Limpa o Display
-    display.clearDisplay();
-
-    // Escreve o Título Display
-    display.setTextSize(1);
-    display.setCursor(0, 0);
-    display.println("PKLoRa Site Survey");
-    display.drawLine(0, 12, 128, 12, SSD1306_WHITE);    
-
-    // Escreve valor do LDR
-    display.setTextSize(1);
-    display.setCursor(0, 17);
-    display.println("PKLoRa Inicializado");
-    display.println("");  
-    display.setTextSize(2);
-    display.println("SUCESSO!"); 
-
-    // Escreve o buffer na tela Oled
-    display.display();
-  #endif
 
   #ifdef loraCRC   // Habilitação do CRC do chip lora  (Configurado em bibliotecas.h)
     LoRa.enableCrc();
@@ -206,57 +159,22 @@ void setup() {
 //=======================================================================
 // A função loop irá executar repetidamente
 void loop() {
-    
-  // --- Controle de timeout do Comando 4 ---
-  // Executado a cada iteração do loop, independente de novo pacote chegar
-  if (controle_ativo) {
-    unsigned long tempo_limite_ms = (unsigned long)tempo_radio * 100UL * 1000UL; // 10x o valor recebido em MAC3_TEMPO
 
-    if (millis() - millis_inicio_controle >= tempo_limite_ms) {
-      //reset_para_setup_inicial(); // Timeout atingido → volta ao SETUP
-    }
-    millis_inicio_controle = millis();
+  // Lê Rádio LoRa se não há pacote de Downlink transmitido pelo Gateway
+  Phy_radio_receive_DL(); // Função que recebe os pacotes pelo rádio
+
+  // Transmite um Pacote de Uplink para o Gateway LoRa
+  // independente de ter recebido ou não um pacote de Downlink    
+  unsigned long tempoAtual = millis(); // estava fora, antes do if aaf 09/11
+  // Verifica se a diferença entre o tempo atual e a última execução é de 500ms ou mais
+  if (tempoAtual - ultimoTempo >= intervalo) {
+    // Salva o tempo atual como o tempo da última execução
+    ultimoTempo = tempoAtual;
+    // Chama a sua função
+    App_radio_send_UL();
   }
-
-  unsigned long tempo_standby_ms = 10UL * time_out_lora_dl; // 10 min. sem Pacotes DL sobe para MAX  
-
-  if ((millis() - millis_standby_controle >= tempo_standby_ms)) {
-    Serial.println("TEMPO SEM RECEBER PACOTES - Time-Out");
-    Serial.println("Voltando a Configuração LoRa MDC");
-    millis_standby_controle = millis();
-    //reset_para_setup_inicial(); // Timeout atingido → volta ao SETUP
-  }     
-
-  #if defined(GPS_INTEGRADO)
-    // Lê os caracteres do GPS a cada 200 [ms]
-    unsigned long tempo_sensores_ms = 200UL; // 200 ms
-
-    if (millis() - millis_gps_controle >= tempo_sensores_ms) {        
-      updateGPS(); // Atualiza / Lê GPS
-      //Serial.println("FUNÇÃO UPDATE GPS");  
-      // Zera contagem do tempo de controle GPS para tempo de ESP32 rodando
-      millis_gps_controle = millis(); 
-    }
-  #endif
-
-
-  if (uplink_mode == 0){
-    Phy_radio_receive_DL(); // Função que recebe os pacotes pelo rádio
-  }
-  else if(uplink_mode == 1){// era somente if aaf 09/11
-    
-    unsigned long tempoAtual = millis(); // estava fora, antes do if aaf 09/11
-
-    // Verifica se a diferença entre o tempo atual e a última execução é de 500ms ou mais
-    if (tempoAtual - ultimoTempo >= intervalo) {
-      // Salva o tempo atual como o tempo da última execução
-      ultimoTempo = tempoAtual;
-
-      // Chama a sua função
-      App_radio_send_UL();
-    }
-  }
-
 
 }
+
+
 
